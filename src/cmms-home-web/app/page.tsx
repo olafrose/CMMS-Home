@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { api } from '@/lib/api'
+import { useAuth } from '@/components/AuthProvider'
 import { loadErrorMessage, optional } from '@/lib/load'
 import { DEFAULT_LOCATION_ICON, formatLocationPath } from '@/lib/storage'
 import { eventHref, targetHref, targetLogHref, targetOf } from '@/lib/maintenance'
@@ -52,6 +53,9 @@ function PathLine({ path }: { path: string }) {
 }
 
 export default function DashboardPage() {
+  // Without events.create an alert opens the item instead of a log form that can only refuse.
+  const { can } = useAuth()
+  const canLog = can('events.create')
   const [equipment, setEquipment] = useState<Record<string, Equipment>>({})
   const [rules, setRules] = useState<MaintenanceRule[]>([])
   const [events, setEvents] = useState<MaintenanceEvent[]>([])
@@ -140,7 +144,7 @@ export default function DashboardPage() {
               {overdue.map((r) => { const d = describe(r); return (
                 <li key={r.id}>
                   <Link
-                    href={targetLogHref(d.target, r.id)}
+                    href={canLog ? targetLogHref(d.target, r.id) : targetHref(d.target)}
                     className="flex items-center justify-between bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3"
                   >
                     <div>
@@ -149,7 +153,7 @@ export default function DashboardPage() {
                       {r.name && <p className="text-xs text-slate-600 dark:text-slate-300">{r.name}</p>}
                       <p className="text-xs text-red-600 dark:text-red-400 font-medium">{dueLabel(r)}</p>
                     </div>
-                    <span className="text-sm text-red-500 dark:text-red-400 font-bold">Log →</span>
+                    <span className="text-sm text-red-500 dark:text-red-400 font-bold">{canLog ? 'Log →' : '›'}</span>
                   </Link>
                 </li>
               )})}

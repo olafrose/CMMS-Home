@@ -10,6 +10,8 @@ import { scheduleSummary } from '@/components/MaintenanceSchedule'
 import type { MaintenanceRule, MaintenanceTarget, Meter } from '@/lib/types'
 
 
+const NO_RIGHT = 'Your account may not log maintenance. An administrator can grant “Log maintenance” under Settings → Access.'
+
 /**
  * The quick-log form (≤10 s from scan to saved), for either an item or a place. Both
  * `/equipment/{id}/log` and `/storage/{id}/log` are this with a different target.
@@ -36,7 +38,11 @@ export default function LogEventForm({ target }: { target: MaintenanceTarget }) 
   // The item's meters, for the optional "meter readings" disclosure. Collapsed and
   // pre-filled, so the one-tap path is untouched: an unchanged value is never sent, and the
   // server then takes its latest reading as the new baseline for usage schedules.
-  const { can } = useAuth()
+  const { can, loading: authLoading, authenticated } = useAuth()
+  // A signed-in account without events.create can only be refused, so say so before the
+  // form is filled in. Not when a label token came along: the scan may grant it.
+  const [hasLabelToken] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('t'))
+  const cannotLog = !authLoading && authenticated && !hasLabelToken && !can('events.create')
   const canRecordMeters = kind === 'equipment' && can('meters.read') && can('meters.record')
   const canReplaceMeters = kind === 'equipment' && can('meters.write')
   const [meters, setMeters] = useState<Meter[]>([])
@@ -145,9 +151,13 @@ export default function LogEventForm({ target }: { target: MaintenanceTarget }) 
       const meterError = e instanceof ApiError
         ? Object.entries(e.errors ?? {}).find(([k]) => k.startsWith('meterReadings.'))?.[1]?.join(' ')
         : undefined
+      // A refusal reads differently for a signed-in account (a missing right, which another
+      // scan or sign-in won't fix) than for a label holder or a visitor.
       setError(meterError ? `Meter reading refused: ${meterError}`
         : e instanceof ApiError && e.isDenied
-          ? `Not allowed to log maintenance on this ${kind === 'place' ? 'place' : 'item'}. Scan its label again, or sign in.`
+          ? authenticated && !e.labelScoped
+            ? NO_RIGHT
+            : `Not allowed to log maintenance on this ${kind === 'place' ? 'place' : 'item'}. Scan its label again, or sign in.`
           : 'Could not save. Try again.')
       setSaving(false)
     }
@@ -257,10 +267,11 @@ export default function LogEventForm({ target }: { target: MaintenanceTarget }) 
       )}
 
       {error && <p className="text-xs text-red-500">{error}</p>}
+      {cannotLog && !error && <p className="text-xs text-red-500">{NO_RIGHT}</p>}
 
       <button
         onClick={handleSave}
-        disabled={saving}
+        disabled={saving || cannotLog}
         className="w-full bg-blue-600 text-white font-semibold py-4 rounded-xl shadow text-lg disabled:opacity-50"
       >
         {saving ? 'Saving…' : 'Save'}
