@@ -17,6 +17,13 @@ public static class CmmsDbContextExtensions
         await db.AppSettings.AsNoTracking().SingleOrDefaultAsync(s => s.Id == 1)
         ?? new AppSettings();
 
+    // When a schedule was last completed by an event other than `excludingEventId` — what
+    // it falls back to when that event is deleted. Null = no other event completed it.
+    public static Task<DateTime?> LastCompletedAtAsync(this CmmsDbContext db, Guid ruleId, Guid excludingEventId) =>
+        db.EventRules
+            .Where(l => l.MaintenanceRuleId == ruleId && l.MaintenanceEventId != excludingEventId)
+            .MaxAsync(l => (DateTime?)l.MaintenanceEvent!.CreatedAt);
+
     // Narrows a document query to what this actor is allowed to know exists.
     //
     // Without documents.read_sensitive, documents in a Sensitive category are *invisible*

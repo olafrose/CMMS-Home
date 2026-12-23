@@ -78,6 +78,15 @@ public static class EventEndpoints
             if (await MaintenanceTarget.ValidateAsync(dto.EquipmentId, dto.StorageLocationId, db) is { } invalid)
                 return invalid;
 
+            // The schedules this work completes, if any. Named explicitly: a repair or a
+            // one-off job on an item with a schedule is not that schedule being done. Each
+            // must be on the logged target, which also keeps a label scan inside its scope.
+            var ruleIds = dto.RuleIds?.Distinct().ToList() ?? [];
+            if (ruleIds.Count > 0 && await db.Rules.CountAsync(r => ruleIds.Contains(r.Id)
+                    && r.EquipmentId == dto.EquipmentId && r.StorageLocationId == dto.StorageLocationId) != ruleIds.Count)
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                    { ["ruleIds"] = ["Every schedule must belong to the item or place being logged."] });
+
             // Default to now, but allow back-dating a forgotten task to when it was done.
             var occurredAt = DateTime.SpecifyKind(dto.OccurredAt ?? DateTime.UtcNow, DateTimeKind.Utc);
 
@@ -121,21 +130,22 @@ public static class EventEndpoints
                 CreatedByUserId = actor.User?.Id
             };
             db.Events.Add(evt);
+            foreach (var ruleId in ruleIds)
+                db.EventRules.Add(new MaintenanceEventRule { MaintenanceEventId = evt.Id, MaintenanceRuleId = ruleId });
 
-            // Advance each interval rule's countdown to when the work was done — but never
-            // backwards, so logging an older forgotten event can't regress a schedule
+            // Advance each completed interval rule's countdown to when the work was done — but
+            // never backwards, so logging an older forgotten event can't regress a schedule
             // that a more recent event already advanced. Due-date schedules are anchored to
             // an explicit next-due date instead, so logging never touches them.
-            await db.Rules
-                .Where(r => r.EquipmentId == dto.EquipmentId && r.StorageLocationId == dto.StorageLocationId
-                            && r.ScheduleType == ScheduleType.Interval)
-                .ExecuteUpdateAsync(s => s.SetProperty(
-                    r => r.LastDoneAt,
-                    r => r.LastDoneAt == null || occurredAt > r.LastDoneAt ? occurredAt : r.LastDoneAt));
+            if (ruleIds.Count > 0)
+                await db.Rules
+                    .Where(r => ruleIds.Contains(r.Id) && r.ScheduleType == ScheduleType.Interval)
+                    .ExecuteUpdateAsync(s => s.SetProperty(
+                        r => r.LastDoneAt,
+                        r => r.LastDoneAt == null || occurredAt > r.LastDoneAt ? occurredAt : r.LastDoneAt));
 
-            // Usage rules restart from the meter's count at the time of the work.
-            if (dto.EquipmentId is Guid equipmentId)
-                await meters.AdvanceUsageRulesAsync(equipmentId, occurredAt, meterTime);
+            // Completed usage rules restart from the meter's count at the time of the work.
+            await meters.AdvanceUsageRulesAsync(ruleIds, occurredAt, meterTime);
 
             await db.SaveChangesAsync();
             await tx.CommitAsync();
@@ -150,8 +160,9 @@ static class EventDeletion
 {
     // Removing a logged event undoes what logging it did, and nothing more. In one
     // transaction: parts it consumed go back into stock (as DELETE /part-usages does), and
-    // schedules whose baseline came from it revert to the previous remaining entry on the
-    // same target. Document links to it cascade away; the documents survive, unlinked.
+    // the schedules it completed, where their baseline still came from it, revert to the
+    // previous remaining entry that completed them. Document links to it cascade away; the
+    // documents survive, unlinked.
     // Meter readings recorded alongside it are kept: they are facts about the counter, not
     // about the service.
     public static void MapEventDelete(this RouteGroupBuilder group) =>
@@ -165,21 +176,16 @@ static class EventDeletion
             var usages = await db.PartUsages.Include(u => u.Part).Where(u => u.MaintenanceEventId == id).ToListAsync();
             foreach (var usage in usages) usage.Part.Quantity += usage.QuantityUsed;
 
-            // The latest entry that will remain on this target — what schedules fall back to.
-            var previousAt = await db.Events
-                .Where(e => e.Id != id && e.EquipmentId == evt.EquipmentId && e.StorageLocationId == evt.StorageLocationId)
-                .MaxAsync(e => (DateTime?)e.CreatedAt);
-
-            // Interval rules whose countdown this event set. A rule whose LastDoneAt differs
-            // was set by hand or by a later event, and is left alone.
+            // Interval rules whose countdown this event set. A rule it completed whose
+            // LastDoneAt differs was since set by hand or by a later event, and is left alone.
+            var completed = db.EventRules.Where(l => l.MaintenanceEventId == id).Select(l => l.MaintenanceRuleId);
             var intervalRules = await db.Rules
-                .Where(r => r.EquipmentId == evt.EquipmentId && r.StorageLocationId == evt.StorageLocationId
-                            && r.ScheduleType == ScheduleType.Interval && r.LastDoneAt == evt.CreatedAt)
+                .Where(r => completed.Contains(r.Id) && r.ScheduleType == ScheduleType.Interval
+                            && r.LastDoneAt == evt.CreatedAt)
                 .ToListAsync();
-            foreach (var rule in intervalRules) rule.LastDoneAt = previousAt;
+            foreach (var rule in intervalRules) rule.LastDoneAt = await db.LastCompletedAtAsync(rule.Id, id);
 
-            if (evt.EquipmentId is Guid equipmentId)
-                await meters.RollBackUsageRulesAsync(equipmentId, evt.CreatedAt, previousAt);
+            await meters.RollBackUsageRulesAsync(id, evt.CreatedAt);
 
             db.Events.Remove(evt);
             await db.SaveChangesAsync();
@@ -191,6 +197,8 @@ static class EventDeletion
 record CreateEventDto(
     Guid? EquipmentId, Guid? StorageLocationId, string Type, string? Note, string? PhotoUrl, DateTime? OccurredAt,
     // Meter *totals* as shown on the log form (the value the user sees), not raw device values.
-    List<EventMeterReadingDto>? MeterReadings = null);
+    List<EventMeterReadingDto>? MeterReadings = null,
+    // The schedules this work completes. Omitted or empty: none are restarted.
+    List<Guid>? RuleIds = null);
 record EventMeterReadingDto(Guid MeterId, decimal Value);
 record UpdateEventDto(string Type, string? Note, DateTime? OccurredAt);

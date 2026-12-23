@@ -9,6 +9,7 @@ public class CmmsDbContext(DbContextOptions<CmmsDbContext> options) : DbContext(
     public DbSet<Equipment> Equipment => Set<Equipment>();
     public DbSet<MaintenanceEvent> Events => Set<MaintenanceEvent>();
     public DbSet<MaintenanceRule> Rules => Set<MaintenanceRule>();
+    public DbSet<MaintenanceEventRule> EventRules => Set<MaintenanceEventRule>();
     public DbSet<EquipmentLoan> EquipmentLoans => Set<EquipmentLoan>();
     public DbSet<StorageLocation> StorageLocations => Set<StorageLocation>();
     public DbSet<Category> Categories => Set<Category>();
@@ -91,6 +92,21 @@ public class CmmsDbContext(DbContextOptions<CmmsDbContext> options) : DbContext(
         modelBuilder.Entity<MaintenanceRule>()
             .ToTable(t => t.HasCheckConstraint("CK_Rules_UsageMeter",
                 "(\"ScheduleType\" = 2) = (\"MeterId\" IS NOT NULL)"));
+
+        modelBuilder.Entity<MaintenanceEventRule>()
+            .HasKey(l => new { l.MaintenanceEventId, l.MaintenanceRuleId });
+
+        modelBuilder.Entity<MaintenanceEventRule>()
+            .HasOne(l => l.MaintenanceEvent)
+            .WithMany()
+            .HasForeignKey(l => l.MaintenanceEventId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<MaintenanceEventRule>()
+            .HasOne<MaintenanceRule>()
+            .WithMany()
+            .HasForeignKey(l => l.MaintenanceRuleId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         ConfigureMeters(modelBuilder);
 

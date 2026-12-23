@@ -140,7 +140,7 @@ export default function DashboardPage() {
               {overdue.map((r) => { const d = describe(r); return (
                 <li key={r.id}>
                   <Link
-                    href={targetLogHref(d.target)}
+                    href={targetLogHref(d.target, r.id)}
                     className="flex items-center justify-between bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl px-4 py-3"
                   >
                     <div>

@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { api, ApiError } from '@/lib/api'
 import { useAuth } from '@/components/AuthProvider'
 import { EVENT_TYPES, eventHref, targetFields, targetHref } from '@/lib/maintenance'
+import { scheduleSummary } from '@/components/MaintenanceSchedule'
 import type { MaintenanceRule, MaintenanceTarget, Meter } from '@/lib/types'
 
 
@@ -21,6 +22,12 @@ export default function LogEventForm({ target }: { target: MaintenanceTarget }) 
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  // Interval and usage schedules on this target, and which of them this work completes.
+  // Only ticked ones restart. Nothing is ticked unless the form was opened from a schedule's
+  // alert (?rule=): a repair on an item with a schedule is not that schedule being done.
+  const [restartRules, setRestartRules] = useState<MaintenanceRule[]>([])
+  const [completes, setCompletes] = useState<Record<string, boolean>>({})
 
   // Due-date schedules on this target, with an editable next-due date each
   const [dueRules, setDueRules] = useState<MaintenanceRule[]>([])
@@ -54,7 +61,9 @@ export default function LogEventForm({ target }: { target: MaintenanceTarget }) 
     // A printed label carries a signed token; trading it for a scope covering this one target
     // is what lets an anonymous scan save. Read from window rather than useSearchParams to
     // avoid a Suspense boundary, as /labels does.
-    const token = new URLSearchParams(window.location.search).get('t')
+    const params = new URLSearchParams(window.location.search)
+    const token = params.get('t')
+    const fromRule = params.get('rule')
     // Fired, never awaited on the render path: the form paints from local defaults and stays
     // one tap from saved, exactly as the rules fetch below always has.
     const authorised = token
@@ -67,6 +76,9 @@ export default function LogEventForm({ target }: { target: MaintenanceTarget }) 
     authorised
       .then(() => api.rules.list({ kind, id }))
       .then((rs) => {
+        const restart = rs.filter((r) => r.scheduleType !== 'DueDate')
+        setRestartRules(restart)
+        setCompletes(restart.some((r) => r.id === fromRule) ? { [fromRule!]: true } : {})
         const due = rs.filter((r) => r.scheduleType === 'DueDate')
         setDueRules(due)
         setDueDates(Object.fromEntries(
@@ -98,6 +110,7 @@ export default function LogEventForm({ target }: { target: MaintenanceTarget }) 
         note: note.trim() || undefined,
         occurredAt: new Date(date).toISOString(),
         ...(meterReadings.length ? { meterReadings } : {}),
+        ruleIds: restartRules.filter((r) => completes[r.id]).map((r) => r.id),
       })
 
       // A replacement that swapped the whole device restarts its meters (and the usage
@@ -178,6 +191,19 @@ export default function LogEventForm({ target }: { target: MaintenanceTarget }) 
         <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Date</label>
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="field" />
       </div>
+
+      {restartRules.length > 0 && (
+        <div className="space-y-1">
+          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Completes schedule</label>
+          {restartRules.map((r) => (
+            <label key={r.id} className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200">
+              <input type="checkbox" checked={!!completes[r.id]} className="w-4 h-4 mt-0.5 accent-blue-600"
+                onChange={(e) => setCompletes((prev) => ({ ...prev, [r.id]: e.target.checked }))} />
+              <span>{r.name || scheduleSummary(r).primary} <span className="block text-xs text-slate-400 dark:text-slate-500">Restarts its countdown.</span></span>
+            </label>
+          ))}
+        </div>
+      )}
 
       {dueRules.length > 0 && (
         <div className="space-y-2">

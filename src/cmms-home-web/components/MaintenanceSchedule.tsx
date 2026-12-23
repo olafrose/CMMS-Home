@@ -19,7 +19,7 @@ function spanLabel(value: number, unit: IntervalUnit): string {
   const u = unit.toLowerCase()
   return `${value} ${value === 1 ? u.replace(/s$/, '') : u}`
 }
-function scheduleSummary(rule: MaintenanceRule): { primary: string; secondary: string } {
+export function scheduleSummary(rule: MaintenanceRule): { primary: string; secondary: string } {
   if (rule.scheduleType === 'Usage') {
     const unit = rule.meter?.unit ?? ''
     const ceiling = rule.intervalValue > 0 ? ` or ${spanLabel(rule.intervalValue, rule.intervalUnit)}` : ''

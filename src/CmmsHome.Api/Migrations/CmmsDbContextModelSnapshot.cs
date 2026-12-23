@@ -449,6 +449,21 @@ namespace CmmsHome.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CmmsHome.Api.Models.MaintenanceEventRule", b =>
+                {
+                    b.Property<Guid>("MaintenanceEventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MaintenanceRuleId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("MaintenanceEventId", "MaintenanceRuleId");
+
+                    b.HasIndex("MaintenanceRuleId");
+
+                    b.ToTable("EventRules");
+                });
+
             modelBuilder.Entity("CmmsHome.Api.Models.MaintenanceRule", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1586,6 +1601,23 @@ namespace CmmsHome.Api.Migrations
                     b.Navigation("Equipment");
 
                     b.Navigation("StorageLocation");
+                });
+
+            modelBuilder.Entity("CmmsHome.Api.Models.MaintenanceEventRule", b =>
+                {
+                    b.HasOne("CmmsHome.Api.Models.MaintenanceEvent", "MaintenanceEvent")
+                        .WithMany()
+                        .HasForeignKey("MaintenanceEventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CmmsHome.Api.Models.MaintenanceRule", null)
+                        .WithMany()
+                        .HasForeignKey("MaintenanceRuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MaintenanceEvent");
                 });
 
             modelBuilder.Entity("CmmsHome.Api.Models.MaintenanceRule", b =>

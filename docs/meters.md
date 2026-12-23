@@ -86,8 +86,9 @@ For `ScheduleType = Usage`, all computed in `Models/MaintenanceRule.cs` and serv
 As with dates, **clients must not re-derive any of this.** Format `remainingValue`, `dueValue`
 and `dueAt` as given.
 
-Logging maintenance restarts the item's usage schedules from **the meter's value at the time of
-the work**: the last reading at or before it, never backwards, as for Interval rules. The log
+Logging maintenance restarts the usage schedules it **completes** (the log form's "Completes
+schedule" ticks, `ruleIds` in the API; none are ticked unless the form was opened from that
+schedule's alert) from **the meter's value at the time of the work**: the last reading at or before it, never backwards, as for Interval rules. The log
 form only sends a date, so the meter is read at the end of that day, or now if it is today. The
 form also has a collapsed "Meter readings" field, pre-filled with the current values. A value
 typed there is recorded as a reading (with `meters.record`) and becomes the new baseline. If the

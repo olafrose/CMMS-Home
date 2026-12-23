@@ -38,7 +38,9 @@ export function targetQuery(t?: MaintenanceTarget): string {
 export const targetHref = (t: MaintenanceTarget) =>
   t.kind === 'place' ? `/storage/${t.id}` : `/equipment/${t.id}`
 
-export const targetLogHref = (t: MaintenanceTarget) => `${targetHref(t)}/log`
+/** The quick-log form; with a rule, opened to complete that schedule (it starts ticked). */
+export const targetLogHref = (t: MaintenanceTarget, ruleId?: string) =>
+  `${targetHref(t)}/log${ruleId ? `?rule=${ruleId}` : ''}`
 
 /** The event detail page, carrying the target so its back link returns there. */
 export const eventHref = (eventId: string, t: MaintenanceTarget) => `/events/${eventId}${targetQuery(t)}`
