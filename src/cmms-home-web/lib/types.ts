@@ -196,6 +196,8 @@ export interface CreateEventDto {
   occurredAt?: string
   /** Meter totals at the time of the work; recorded as readings and used as the new baseline. */
   meterReadings?: { meterId: string; value: number }[]
+  /** The schedules this work completes; only these restart. Omitted: none do. */
+  ruleIds?: string[]
 }
 
 export interface UpdateEventDto {

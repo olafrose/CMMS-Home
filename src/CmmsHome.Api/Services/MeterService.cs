@@ -151,18 +151,19 @@ public class MeterService(CmmsDbContext db)
         return RecordResult.Ok(reading, RecordOutcome.Created);
     }
 
-    // Logging maintenance on an item restarts its usage schedules from the meter's value at
+    // Logging maintenance that completes usage schedules restarts them from the meter's value at
     // the time of the work — the last reading at or before it, so back-dating a forgotten
     // service lands on the right count. Never backwards, as for Interval rules: an older
     // event logged late can't undo a newer one. The caller saves.
     //
     // `valueAt` is when to read the meter, which can differ from `occurredAt`: see
     // MeterTimeFor.
-    public async Task AdvanceUsageRulesAsync(Guid equipmentId, DateTime occurredAt, DateTime valueAt)
+    public async Task AdvanceUsageRulesAsync(IReadOnlyCollection<Guid> ruleIds, DateTime occurredAt, DateTime valueAt)
     {
+        if (ruleIds.Count == 0) return;
         var rules = await db.Rules
             .Include(r => r.Meter)
-            .Where(r => r.EquipmentId == equipmentId && r.ScheduleType == ScheduleType.Usage)
+            .Where(r => ruleIds.Contains(r.Id) && r.ScheduleType == ScheduleType.Usage)
             .ToListAsync();
 
         foreach (var rule in rules)
@@ -192,20 +193,23 @@ public class MeterService(CmmsDbContext db)
         return endOfDay < now ? endOfDay : now;
     }
 
-    // Deleting an event undoes its effect on usage schedules: a rule whose baseline came
-    // from this event (LastDoneAt is that event's time) goes back to the previous remaining
-    // event on the item — or to the replacement that restarted the meter, if that is later,
-    // or to "never done". Rules baselined by something else are left alone. The caller saves.
-    public async Task RollBackUsageRulesAsync(Guid equipmentId, DateTime deletedAt, DateTime? previousAt)
+    // Deleting an event undoes its effect on the usage schedules it completed: a rule whose
+    // baseline came from this event (LastDoneAt is that event's time) goes back to the
+    // previous remaining event that completed it — or to the replacement that restarted the
+    // meter, if that is later, or to "never done". Rules baselined by something else are left
+    // alone. The caller saves.
+    public async Task RollBackUsageRulesAsync(Guid eventId, DateTime deletedAt)
     {
+        var completed = db.EventRules.Where(l => l.MaintenanceEventId == eventId).Select(l => l.MaintenanceRuleId);
         var rules = await db.Rules
             .Include(r => r.Meter)
-            .Where(r => r.EquipmentId == equipmentId && r.ScheduleType == ScheduleType.Usage && r.LastDoneAt == deletedAt)
+            .Where(r => completed.Contains(r.Id) && r.ScheduleType == ScheduleType.Usage && r.LastDoneAt == deletedAt)
             .ToListAsync();
 
         foreach (var rule in rules)
         {
             var meter = rule.Meter!;
+            var previousAt = await db.LastCompletedAtAsync(rule.Id, eventId);
             // A replacement after the previous event is a more recent restart than it.
             var replaced = meter.BaselineAt > Epoch && (previousAt is null || meter.BaselineAt > previousAt);
             if (replaced)
